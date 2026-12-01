@@ -271,7 +271,7 @@
   <div class="app" id="app">
     <header>
       <div class="logo">裁相</div>
-      <span class="ver" id="appVersion" title="版本 1.3.1">版本 1.3.1</span>
+      <span class="ver" id="appVersion" title="版本 1.3.2">版本 1.3.2</span>
       <button type="button" id="btnOpen">開啟相片</button>
       <button type="button" id="btnFolder">開啟資料夾</button>
       <button type="button" id="btnClearCrop">重設裁剪框</button>
@@ -301,8 +301,8 @@
         <div class="preview-wrap"><canvas id="preview" width="280" height="180"></canvas></div>
         <div class="group" id="outNameGroup">
           <h3>輸出檔名</h3>
-          <input type="text" id="outName" placeholder="原檔名_crop.jpg" spellcheck="false" autocomplete="off" inputmode="text" />
-          <div class="help" id="outNameHelp">預設係原檔名加 _crop.jpg，例如 IMG_1234_crop.jpg。可以直接改要儲存嘅相名；原檔唔會被改動。每張相分開記，清空就用回預設。喺呢欄撳 Enter 會儲存並跳下一張。</div>
+          <input type="text" id="outName" placeholder="原檔名.jpg" spellcheck="false" autocomplete="off" inputmode="text" />
+          <div class="help" id="outNameHelp">預設用原本檔名，例如 IMG_1234.jpg。可以直接改要儲存嘅相名；原檔唔會被改動。每張相分開記，清空就用回原本檔名。如果輸出名會同其他已載入原檔或其他已用檔名撞名，會自動加 _2。喺呢欄撳 Enter 會儲存並跳下一張。</div>
         </div>
         <div class="group">
           <h3>日期時間</h3>
@@ -427,8 +427,8 @@
         </div>
         <div class="help">
           日期預設用相片 EXIF 拍攝時間，格式同 Canon 相機：例如 19 08 2026 11:31。<br />
-          右邊「輸出檔名」可以改要儲存嘅相名；預設係原檔名加 <code>_crop</code>，例如 IMG_1234_crop.jpg。清空就用回預設。原檔唔會被改動。如果幾張相用咗同一個名，會自動加 <code>_2</code> 以免覆寫。<br />
-          縮圖顯示輸出檔名（未改就顯示預設嘅「原檔名_crop.jpg」），指住縮圖可以看到原檔名。<br />
+          右邊「輸出檔名」可以改要儲存嘅相名；唔改就用原本檔名，例如 IMG_1234.jpg。清空就用回原本檔名。原檔唔會被改動。如果幾張相用咗同一個名，或輸出名同其他已載入原檔撞名，會自動加 <code>_2</code> 以免覆寫。<br />
+          縮圖顯示輸出檔名（未改就顯示原本檔名），指住縮圖可以看到原檔名。<br />
           預設用同原圖一樣嘅長寬比例，輸出亦可放大回原圖像素大細，避免裁完每張型狀同大細唔同。<br />
           大量處理：用 Chrome 或 Edge 先揀輸出資料夾，然後逐張調框按 Enter 直接儲存，唔使一張張下載。
           標註圖形會印喺裁好嘅相片上，日期時間最後先印。可用「上一步」（Ctrl+Z）還原標註或裁剪框改動。
@@ -1803,7 +1803,7 @@
     const base = String(origName || "photo");
     const dot = base.lastIndexOf(".");
     const stem = (dot >= 0 ? base.slice(0, dot) : base) || "photo";
-    return `${stem}_crop.jpg`;
+    return `${stem}.jpg`;
   }
 
   function stripIllegalChars(s) {
@@ -1828,7 +1828,7 @@
   }
 
   function outputNameFor(photo) {
-    if (!photo) return "photo_crop.jpg";
+    if (!photo) return "photo.jpg";
     if (photo.outName) return sanitizeOutName(photo.outName, photo.name);
     return defaultOutName(photo.name);
   }
@@ -1847,16 +1847,17 @@
     return candidate;
   }
 
-  function originalNameSet() {
+  function originalNameSet(exceptPhoto) {
     const used = new Set();
     for (const p of photos) {
+      if (exceptPhoto && p === exceptPhoto) continue;
       if (p.name) used.add(p.name.toLowerCase());
     }
     return used;
   }
 
   function reservedOutNames(exceptPhoto) {
-    const used = originalNameSet();
+    const used = originalNameSet(exceptPhoto);
     for (const p of photos) {
       if (exceptPhoto && p === exceptPhoto) continue;
       if (p.lastWrittenName) used.add(p.lastWrittenName.toLowerCase());
@@ -2067,12 +2068,14 @@
     setStatus(`正在匯出 ${ready.length} 張…`);
     if (currentPhoto()) commitOutName(currentPhoto());
     const entries = [];
-    const used = originalNameSet();
+    const used = new Set();
     for (const p of ready) {
       const bmp = (currentPhoto() === p && bitmap) ? bitmap : await decodeUpright(p.file, p.orientation);
       const blob = await renderCroppedBlob(p, bmp);
       const data = new Uint8Array(await blob.arrayBuffer());
-      const name = uniquifyOutName(outputNameFor(p), used);
+      const reserved = reservedOutNames(p);
+      for (const n of used) reserved.add(n);
+      const name = uniquifyOutName(outputNameFor(p), reserved);
       used.add(name.toLowerCase());
       entries.push({ name, data });
       p.lastWrittenName = name;
@@ -2096,11 +2099,13 @@
     if (!outputDir) return;
     if (currentPhoto()) commitOutName(currentPhoto());
     setStatus("正在儲存 " + ready.length + " 張到「" + outputDir.name + "」…");
-    const used = originalNameSet();
+    const used = new Set();
     for (const p of ready) {
       const bmp = (currentPhoto() === p && bitmap) ? bitmap : await decodeUpright(p.file, p.orientation);
       const blob = await renderCroppedBlob(p, bmp);
-      const name = uniquifyOutName(outputNameFor(p), used);
+      const reserved = reservedOutNames(p);
+      for (const n of used) reserved.add(n);
+      const name = uniquifyOutName(outputNameFor(p), reserved);
       used.add(name.toLowerCase());
       await writeToOutput(blob, name);
       p.lastWrittenName = name;
