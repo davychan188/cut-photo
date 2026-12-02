@@ -95,15 +95,42 @@
       grid-template-columns: 168px 1fr 300px;
       min-height: 0;
     }
-    .thumbs {
+    .thumbs-panel {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
       border-right: 1px solid var(--line);
       background: #1b1d1f;
+      overflow: hidden;
+    }
+    .thumbs-toolbar {
+      flex: none;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px;
+      align-items: center;
+      padding: 6px 8px;
+      border-bottom: 1px solid var(--line);
+    }
+    .thumbs-toolbar button {
+      padding: 6px 8px;
+      font-size: 12px;
+      min-height: 36px;
+    }
+    .sel-count {
+      width: 100%;
+      color: var(--muted);
+      font-size: 11px;
+      line-height: 1.4;
+    }
+    .thumbs {
+      flex: 1;
       overflow: auto;
       padding: 8px;
     }
     .thumb {
       display: flex;
-      gap: 8px;
+      gap: 6px;
       align-items: center;
       padding: 6px;
       border-radius: 8px;
@@ -113,6 +140,16 @@
     }
     .thumb:hover { background: var(--panel-2); }
     .thumb.active { background: var(--accent-dim); border-color: var(--accent); }
+    .thumb.picked { border-color: #6b8ecf; background: rgba(80, 120, 200, 0.16); }
+    .thumb.active.picked { background: var(--accent-dim); border-color: var(--accent); }
+    .thumb-check {
+      width: 22px;
+      height: 22px;
+      flex: none;
+      margin: 0;
+      accent-color: var(--accent);
+      cursor: pointer;
+    }
     .thumb img, .thumb .ph {
       width: 48px; height: 48px; object-fit: cover;
       border-radius: 4px; background: #111; flex: none;
@@ -217,6 +254,36 @@
       border: 1px solid #7a5a20;
       border-radius: 6px;
     }
+    .group-mode-row {
+      align-items: center;
+      flex-wrap: wrap;
+    }
+    .group-mode-row .group-mode-label {
+      width: auto;
+      flex: 1;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+      color: var(--text);
+      font-size: 13px;
+      min-height: 40px;
+    }
+    #groupSize {
+      width: 56px;
+      flex: none;
+      min-height: 40px;
+      font-size: 16px;
+      text-align: center;
+      padding: 6px 4px;
+    }
+    .group-range {
+      color: var(--accent);
+      font-size: 13px;
+      font-weight: 650;
+      line-height: 1.45;
+      margin: 0 0 8px;
+    }
     .help { color: var(--muted); font-size: 12px; line-height: 1.55; }
     footer {
       display: flex;
@@ -260,9 +327,10 @@
     .mode-help { margin-top: 8px; }
     .drop-active .stage { outline: 2px dashed var(--accent); outline-offset: -8px; }
     @media (max-width: 900px) {
-      .workspace { grid-template-columns: 1fr; grid-template-rows: 120px 1fr auto; }
-      .thumbs { display: flex; gap: 6px; overflow: auto; border-right: 0; border-bottom: 1px solid var(--line); }
-      .thumb { flex: none; width: 150px; margin: 0; }
+      .workspace { grid-template-columns: 1fr; grid-template-rows: auto 1fr auto; }
+      .thumbs-panel { border-right: 0; border-bottom: 1px solid var(--line); }
+      .thumbs { display: flex; gap: 6px; overflow: auto; max-height: 132px; }
+      .thumb { flex: none; width: 168px; margin: 0; }
       .side { border-left: 0; border-top: 1px solid var(--line); }
     }
   </style>
@@ -271,7 +339,7 @@
   <div class="app" id="app">
     <header>
       <div class="logo">裁相</div>
-      <span class="ver" id="appVersion" title="版本 1.3.2">版本 1.3.2</span>
+      <span class="ver" id="appVersion" title="版本 1.4.0">版本 1.4.0</span>
       <button type="button" id="btnOpen">開啟相片</button>
       <button type="button" id="btnFolder">開啟資料夾</button>
       <button type="button" id="btnClearCrop">重設裁剪框</button>
@@ -286,7 +354,15 @@
       <button type="button" id="btnExportAll">全部匯出 ZIP</button>
     </header>
     <div class="workspace">
-      <aside class="thumbs" id="thumbs"></aside>
+      <aside class="thumbs-panel">
+        <div class="thumbs-toolbar" id="thumbsToolbar">
+          <button type="button" id="btnMultiSelect" title="開啟後點縮圖可以加選多張，方便一次過改時間同套用同一個裁剪框">多選</button>
+          <button type="button" id="btnSelectAll">全選</button>
+          <button type="button" id="btnSelectNone" title="只留而家睇緊嘅呢張">取消選取</button>
+          <div class="sel-count" id="selCount">未選相</div>
+        </div>
+        <div class="thumbs" id="thumbs"></div>
+      </aside>
       <main class="stage">
         <canvas id="view"></canvas>
         <div class="hint" id="hint">
@@ -317,9 +393,22 @@
           </div>
           <div class="row">
             <label></label>
-            <button type="button" id="btnUseExif" class="compact" disabled title="取消手改，用回各張自己嘅拍攝時間">用回 EXIF</button>
+            <button type="button" id="btnUseExif" class="compact" disabled title="取消呢一組嘅手改時間，用回各張自己嘅拍攝時間">用回 EXIF</button>
           </div>
-          <div class="help">每張相預設用自己嘅拍攝日期。一旦喺「印字」欄輸入日期時間，轉去其他相都會保留上一次輸入嘅時間，輸入欄同印字都唔會自動換回嗰張嘅 EXIF。撳「用回 EXIF」或清空輸入欄，就用回各張自己嘅拍攝時間，亦唔再套用舊嘅輸入。</div>
+          <div class="row group-mode-row">
+            <label></label>
+            <div class="group-mode-label">
+              <label style="width:auto; display:flex; align-items:center; gap:6px; margin:0;">
+                <input type="checkbox" id="groupTimeOn" checked />
+                每
+              </label>
+              <input type="number" id="groupSize" min="1" max="99" value="5" step="1" inputmode="numeric" title="每組張數，1 至 99" />
+              張同一個時間
+            </div>
+          </div>
+          <div class="group-range" id="groupRange">呢一組：載入相片後會按順序分組</div>
+          <div class="date-notice" id="groupNotice" hidden>請輸入這一組的時間</div>
+          <div class="help" id="dateHelp">左邊縮圖可勾選或撳「多選」，自己揀一堆相一次過輸入時間，亦可用「套用此框到已選相片」用同一個裁剪框。「每 N 張同一個時間」係快捷（預設 5 張，按載入順序自動分組）。未輸入就用各張拍攝日期；冇拍攝日期會提示。下一組唔會帶走上一組時間，亦唔會自動加。自己揀嘅組優先，改 N 唔會清掉；改 N 後自動分組會用該組第一張已設定嘅時間。撳「用回 EXIF」只取消呢一組。關閉快捷後若冇多選，輸入會全部相保留。日期改動唔記入「上一步」。</div>
           <div class="row">
             <label>格式</label>
             <select id="dateFormat">
@@ -391,6 +480,11 @@
             <label></label>
             <button type="button" id="btnApplyFrame">套用此框到未裁相片</button>
           </div>
+          <div class="row">
+            <label></label>
+            <button type="button" id="btnApplyFrameSel" disabled title="把而家呢個裁剪框套用到左邊勾選咗嘅相，用同一個比例同相對大細">套用此框到已選相片</button>
+          </div>
+          <div class="help">可以自己揀一堆相，一次過用而家呢個裁剪框（同一個比例同相對大細）。「套用此框到未裁相片」仍然只會套到尚未拉框嘅相。</div>
           <div class="help" id="outSizeHint">裁出嚟會同原圖一樣比例；輸出可放大回原圖像素大細。</div>
         </div>
         <div class="group">
@@ -426,7 +520,7 @@
           <div class="help">喺標註模式拖曳嚟畫圖形，拉住圖形或白點就可以移動同改形狀。圖形跟住相片內容，移動裁剪框唔會帶走佢哋。</div>
         </div>
         <div class="help">
-          日期預設用相片 EXIF 拍攝時間，格式同 Canon 相機：例如 19 08 2026 11:31。<br />
+          日期預設用相片 EXIF 拍攝時間，格式同 Canon 相機：例如 19 08 2026 11:31。可以喺縮圖多選一堆相，一次過設定同一個時間，同埋套用同一個裁剪框。亦可以開啟「每 N 張同一個時間」（預設每 5 張）做快捷：同一組共用你輸入嘅時間；下一組要重新輸入，唔會自動帶走或遞增。<br />
           右邊「輸出檔名」可以改要儲存嘅相名；唔改就用原本檔名，例如 IMG_1234.jpg。清空就用回原本檔名。原檔唔會被改動。如果幾張相用咗同一個名，或輸出名同其他已載入原檔撞名，會自動加 <code>_2</code> 以免覆寫。<br />
           縮圖顯示輸出檔名（未改就顯示原本檔名），指住縮圖可以看到原檔名。<br />
           預設用同原圖一樣嘅長寬比例，輸出亦可放大回原圖像素大細，避免裁完每張型狀同大細唔同。<br />
@@ -462,7 +556,16 @@
   let drag = null;
   let spaceDown = false;
   let dateDirty = false;
-  let lastEnteredDate = null; // 上一次喺印字欄輸入嘅時間，轉相會沿用
+  let lastEnteredDate = null; // 上一次喺印字欄輸入嘅時間；關閉自動分組且冇多選時會沿用
+  let groupStamps = Object.create(null); // 自動分組：groupIndex -> 印字
+  let groupStampN = 5;
+  let customGroups = []; // { id, indices, stamp }
+  let customGroupSeq = 1;
+  let selectedSet = new Set();
+  let multiSelectMode = false;
+  let lastAnchor = 0;
+  let ignoreNextThumbClick = false;
+  let thumbPressTimer = null;
   let outputDir = null; // FileSystemDirectoryHandle
   let editMode = "crop"; // "crop" | "annotate"
   let annTool = "select"; // "select" | "arrow" | "dash" | "curve" | "circle"
@@ -684,8 +787,172 @@
     return current >= 0 ? photos[current] : null;
   }
 
+  function groupModeOn() {
+    const el = $("groupTimeOn");
+    return !!(el && el.checked);
+  }
+
+  function groupSizeVal() {
+    return groupStampN;
+  }
+
+  function groupKey(i) {
+    const n = groupSizeVal();
+    return Math.floor(i / n);
+  }
+
+  function groupBounds(i) {
+    const n = groupSizeVal();
+    if (!photos.length || i == null || i < 0) return null;
+    const start = Math.floor(i / n) * n;
+    const end = Math.min(start + n, photos.length);
+    return { start, end, start1: start + 1, end1: end };
+  }
+
+  function groupStampAt(i) {
+    if (!groupModeOn() || i < 0) return null;
+    const k = groupKey(i);
+    return Object.prototype.hasOwnProperty.call(groupStamps, k) ? groupStamps[k] : null;
+  }
+
+  function remapGroupStamps(newN) {
+    const oldN = groupStampN;
+    if (newN === oldN) return;
+    const perPhoto = photos.map((_, i) => {
+      const k = Math.floor(i / oldN);
+      return Object.prototype.hasOwnProperty.call(groupStamps, k) ? groupStamps[k] : null;
+    });
+    const next = Object.create(null);
+    for (let i = 0; i < photos.length; i += newN) {
+      const end = Math.min(i + newN, photos.length);
+      let stamp = null;
+      for (let j = i; j < end; j++) {
+        if (perPhoto[j] != null) { stamp = perPhoto[j]; break; }
+      }
+      if (stamp != null) next[Math.floor(i / newN)] = stamp;
+    }
+    groupStamps = next;
+    groupStampN = newN;
+  }
+
+  function commitGroupSize() {
+    const el = $("groupSize");
+    if (!el) return groupStampN;
+    let n = Math.round(Number(el.value));
+    if (!Number.isFinite(n)) n = 5;
+    n = Math.max(1, Math.min(99, n));
+    if (String(el.value) !== String(n)) el.value = String(n);
+    if (n !== groupStampN) {
+      remapGroupStamps(n);
+      setStatus("已改為每 " + n + " 張一組。自動分組會用該組第一張已設定過嘅時間；未設定嘅組請重新輸入。你自己揀嘅組唔會被清掉。");
+    }
+    return n;
+  }
+
+  function customGroupOf(index) {
+    for (let i = 0; i < customGroups.length; i++) {
+      if (customGroups[i].indices.indexOf(index) !== -1) return customGroups[i];
+    }
+    return null;
+  }
+
+  function removeFromCustomGroups(indices) {
+    const drop = new Set(indices);
+    customGroups = customGroups
+      .map((g) => ({ id: g.id, stamp: g.stamp, indices: g.indices.filter((i) => !drop.has(i)) }))
+      .filter((g) => g.indices.length > 0);
+  }
+
+  function setCustomGroup(indices, stamp) {
+    const uniq = [];
+    const seen = new Set();
+    for (let k = 0; k < indices.length; k++) {
+      const i = indices[k];
+      if (i < 0 || i >= photos.length || seen.has(i)) continue;
+      seen.add(i);
+      uniq.push(i);
+    }
+    uniq.sort((a, b) => a - b);
+    removeFromCustomGroups(uniq);
+    if (stamp == null || !String(stamp).trim()) {
+      for (let k = 0; k < uniq.length; k++) {
+        const p = photos[uniq[k]];
+        if (p) { p.stampOverride = null; p.dateHandEdited = false; }
+      }
+      return;
+    }
+    customGroups.push({ id: customGroupSeq++, indices: uniq, stamp: stamp });
+    for (let k = 0; k < uniq.length; k++) {
+      const p = photos[uniq[k]];
+      if (p) { p.stampOverride = stamp; p.dateHandEdited = true; }
+    }
+  }
+
+  function selectedIndices() {
+    const arr = [];
+    selectedSet.forEach((i) => {
+      if (i >= 0 && i < photos.length) arr.push(i);
+    });
+    arr.sort((a, b) => a - b);
+    return arr;
+  }
+
+  function formatIndexRanges(indices) {
+    if (!indices.length) return "";
+    const nums = indices.map((i) => i + 1);
+    const parts = [];
+    let start = nums[0], prev = nums[0];
+    for (let k = 1; k <= nums.length; k++) {
+      const v = nums[k];
+      if (v === prev + 1) { prev = v; continue; }
+      parts.push(start === prev ? ("第 " + start + " 張") : ("第 " + start + "–" + prev + " 張"));
+      start = prev = v;
+    }
+    return parts.join("、");
+  }
+
+  function groupRangeLabel(b) {
+    if (!b) return "";
+    if (b.start1 === b.end1) return "呢一組：第 " + b.start1 + " 張";
+    return "呢一組：第 " + b.start1 + "–" + b.end1 + " 張";
+  }
+
+  function groupPrompt(b) {
+    if (!b) return "請輸入這一組的時間";
+    if (b.start1 === b.end1) return "請輸入第 " + b.start1 + " 張的時間";
+    return "請輸入第 " + b.start1 + "–" + b.end1 + " 張的時間";
+  }
+
+  function stampScopeIndices() {
+    const sel = selectedIndices();
+    if (sel.length > 1) {
+      const out = sel.slice();
+      if (current >= 0 && out.indexOf(current) === -1) out.push(current);
+      out.sort((a, b) => a - b);
+      return { kind: "selection", indices: out };
+    }
+    if (current < 0) return { kind: "none", indices: [] };
+    const cg = customGroupOf(current);
+    if (cg) return { kind: "custom", indices: cg.indices.slice() };
+    if (groupModeOn()) {
+      const b = groupBounds(current);
+      const indices = [];
+      if (b) for (let i = b.start; i < b.end; i++) indices.push(i);
+      return { kind: "auto", indices: indices, bounds: b };
+    }
+    return { kind: "global", indices: [current] };
+  }
+
   function stampTextFor(photo) {
     if (!photo) return "";
+    const i = photos.indexOf(photo);
+    const cg = i >= 0 ? customGroupOf(i) : null;
+    if (cg && cg.stamp != null) return cg.stamp;
+    if (groupModeOn() && i >= 0) {
+      const gs = groupStampAt(i);
+      if (gs != null) return gs;
+      return formatDate(photo.date, style.format);
+    }
     if (lastEnteredDate != null) return lastEnteredDate;
     if (photo.dateHandEdited && photo.stampOverride != null) return photo.stampOverride;
     if (photo.stampOverride != null) return photo.stampOverride;
@@ -694,6 +961,9 @@
 
   function usingCustomStamp(photo) {
     if (!photo) return false;
+    const i = photos.indexOf(photo);
+    if (i >= 0 && customGroupOf(i) && customGroupOf(i).stamp != null) return true;
+    if (groupModeOn()) return i >= 0 && groupStampAt(i) != null;
     if (lastEnteredDate != null) return true;
     return (photo.dateHandEdited && photo.stampOverride != null) || photo.stampOverride != null;
   }
@@ -702,31 +972,220 @@
     return !!(photo && photo.hasShotDate);
   }
 
+  function syncSelectUI() {
+    const n = selectedIndices().length;
+    const countEl = $("selCount");
+    if (countEl) {
+      if (!photos.length) countEl.textContent = "未選相";
+      else if (n <= 1) countEl.textContent = "已選 " + n + " 張（可勾選或多選一堆相）";
+      else countEl.textContent = "已選 " + n + " 張：" + formatIndexRanges(selectedIndices());
+    }
+    const btn = $("btnApplyFrameSel");
+    if (btn) btn.disabled = n < 1 || !crop;
+    const m = $("btnMultiSelect");
+    if (m) m.classList.toggle("tool-on", multiSelectMode);
+  }
+
   function syncDateUI() {
     const p = currentPhoto();
     const btn = $("btnUseExif");
     const notice = $("dateNotice");
+    const groupRange = $("groupRange");
+    const groupNotice = $("groupNotice");
+    const on = groupModeOn();
+    const sizeEl = $("groupSize");
+    if (sizeEl) sizeEl.disabled = !on;
+    syncSelectUI();
+
+    if (btn) {
+      btn.title = on || selectedIndices().length > 1
+        ? "取消呢一組嘅手改時間，用回各張自己嘅拍攝時間"
+        : "取消手改，用回各張自己嘅拍攝時間";
+    }
+
     if (!p) {
       if (btn) btn.disabled = true;
       if (notice) notice.hidden = true;
+      if (groupNotice) groupNotice.hidden = true;
+      if (groupRange) {
+        groupRange.hidden = false;
+        groupRange.textContent = on ? "呢一組：載入相片後會按順序分組" : "可以用縮圖勾選一堆相，一次過設定時間";
+      }
       $("dateSource").textContent = "未選相";
       return;
     }
+
     if (btn) btn.disabled = !usingCustomStamp(p);
-    if (notice) notice.hidden = hasShotDate(p);
-    if (lastEnteredDate != null) {
-      $("dateSource").textContent = "人手輸入（轉相會保留上一次輸入）";
-    } else if (usingCustomStamp(p)) {
-      $("dateSource").textContent = "人手輸入";
+    if (notice) notice.hidden = hasShotDate(p) || usingCustomStamp(p);
+
+    const sel = selectedIndices();
+    const multi = sel.length > 1;
+    const cg = customGroupOf(current);
+    const b = groupBounds(current);
+    const gs = groupStampAt(current);
+
+    if (multi) {
+      if (groupRange) {
+        groupRange.hidden = false;
+        groupRange.textContent = "已選：" + formatIndexRanges(sel);
+      }
+      const allHave = sel.every((i) => {
+        const g = customGroupOf(i);
+        return g && g.stamp != null;
+      });
+      const sameStamp = allHave && sel.every((i) => customGroupOf(i).stamp === customGroupOf(sel[0]).stamp);
+      if (groupNotice) {
+        if (sameStamp) groupNotice.hidden = true;
+        else {
+          groupNotice.hidden = false;
+          groupNotice.textContent = "請輸入已選 " + formatIndexRanges(sel) + " 的時間";
+        }
+      }
+      $("dateSource").textContent = sameStamp ? "人手輸入（已選相片同一時間）" : (p.source || "—");
+    } else if (cg && cg.stamp != null) {
+      if (groupRange) {
+        groupRange.hidden = false;
+        groupRange.textContent = "自選組：" + formatIndexRanges(cg.indices);
+      }
+      if (groupNotice) groupNotice.hidden = true;
+      $("dateSource").textContent = "人手輸入（自選組同一時間）";
+    } else if (on) {
+      if (groupRange) {
+        groupRange.hidden = false;
+        groupRange.textContent = groupRangeLabel(b);
+      }
+      if (gs != null) {
+        if (groupNotice) groupNotice.hidden = true;
+        $("dateSource").textContent = "人手輸入（" + groupRangeLabel(b).replace("呢一組：", "") + "同一時間）";
+      } else {
+        if (groupNotice) {
+          groupNotice.hidden = false;
+          groupNotice.textContent = groupPrompt(b);
+        }
+        $("dateSource").textContent = p.source || "—";
+      }
     } else {
-      $("dateSource").textContent = p.source || "—";
+      if (groupRange) {
+        groupRange.hidden = false;
+        groupRange.textContent = "可以勾選一堆相，一次過設定時間";
+      }
+      if (groupNotice) groupNotice.hidden = true;
+      if (lastEnteredDate != null) {
+        $("dateSource").textContent = "人手輸入（轉相會保留上一次輸入）";
+      } else if (usingCustomStamp(p)) {
+        $("dateSource").textContent = "人手輸入";
+      } else {
+        $("dateSource").textContent = p.source || "—";
+      }
     }
+    const dt = $("dateText");
+    if (dt) dt.setAttribute("data-resolved", stampTextFor(p) || "");
+  }
+
+  function statusForCurrent() {
+    const p = currentPhoto();
+    if (!p) return;
+    const sel = selectedIndices();
+    const cg = customGroupOf(current);
+    if (sel.length > 1) {
+      const allHave = sel.every((i) => customGroupOf(i) && customGroupOf(i).stamp != null);
+      const same = allHave && sel.every((i) => customGroupOf(i).stamp === customGroupOf(sel[0]).stamp);
+      if (!same) {
+        setStatus(p.name + "  ·  請輸入已選 " + formatIndexRanges(sel) + " 的時間");
+        return;
+      }
+      setStatus(p.name + "  ·  已選 " + sel.length + " 張用同一個時間");
+      return;
+    }
+    if (cg && cg.stamp != null) {
+      setStatus(p.name + "  ·  自選組用已輸入時間");
+      return;
+    }
+    if (groupModeOn()) {
+      const b = groupBounds(current);
+      const gs = groupStampAt(current);
+      if (gs == null) {
+        const prompt = groupPrompt(b);
+        if (!hasShotDate(p)) setStatus(p.name + "  ·  " + prompt + "（呢張相沒有拍攝日期）");
+        else setStatus(p.name + "  ·  " + prompt);
+        return;
+      }
+      if (!hasShotDate(p)) setStatus(p.name + "  ·  呢一組用已輸入時間；呢張相沒有拍攝日期");
+      else setStatus(p.name + "  ·  呢一組用已輸入時間");
+      return;
+    }
+    if (!hasShotDate(p)) setStatus(p.name + "  ·  呢張相沒有拍攝日期，可以喺右邊「印字」欄人手輸入");
+    else setStatus(p.name + "  ·  " + p.source + (p.date ? "  " + formatDate(p.date, "YYYY-MM-DD HH:MM") : ""));
+  }
+
+  function applyStampText(text) {
+    const trimmed = (text || "").trim();
+    const scope = stampScopeIndices();
+    dateDirty = !!trimmed;
+    if (!trimmed) {
+      if (scope.kind === "selection") {
+        setCustomGroup(scope.indices, null);
+      } else if (scope.kind === "custom") {
+        setCustomGroup(scope.indices, null);
+      } else if (scope.kind === "auto") {
+        if (current >= 0) delete groupStamps[groupKey(current)];
+        for (let k = 0; k < scope.indices.length; k++) {
+          const ph = photos[scope.indices[k]];
+          if (ph) { ph.stampOverride = null; ph.dateHandEdited = false; }
+        }
+      } else {
+        lastEnteredDate = null;
+        const p = currentPhoto();
+        if (p) { p.stampOverride = null; p.dateHandEdited = false; }
+      }
+      return;
+    }
+    lastEnteredDate = text;
+    if (scope.kind === "selection" || scope.kind === "custom") {
+      setCustomGroup(scope.indices, text);
+      return;
+    }
+    if (scope.kind === "auto") {
+      if (current >= 0) groupStamps[groupKey(current)] = text;
+      for (let k = 0; k < scope.indices.length; k++) {
+        const ph = photos[scope.indices[k]];
+        if (ph) { ph.stampOverride = text; ph.dateHandEdited = true; }
+      }
+      return;
+    }
+    const p = currentPhoto();
+    if (p) { p.stampOverride = text; p.dateHandEdited = true; }
   }
 
   function revertToExif() {
     const p = currentPhoto();
-    lastEnteredDate = null;
+    const scope = stampScopeIndices();
     dateDirty = false;
+    if (scope.kind === "selection" || scope.kind === "custom") {
+      setCustomGroup(scope.indices, null);
+      $("dateText").value = stampTextFor(p);
+      syncDateUI();
+      drawPreview();
+      renderThumbs();
+      if (p) setStatus("已取消已選相片嘅人手時間，用回各張自己嘅拍攝時間");
+      return;
+    }
+    if (scope.kind === "auto") {
+      if (current >= 0) delete groupStamps[groupKey(current)];
+      for (let k = 0; k < scope.indices.length; k++) {
+        const ph = photos[scope.indices[k]];
+        if (ph) { ph.stampOverride = null; ph.dateHandEdited = false; }
+      }
+      $("dateText").value = stampTextFor(p);
+      syncDateUI();
+      drawPreview();
+      renderThumbs();
+      if (!p) return;
+      const b = scope.bounds || groupBounds(current);
+      setStatus("已取消" + (b ? groupRangeLabel(b).replace("呢一組：", "") : "呢一組") + "的人手時間，呢一組用回各張自己嘅拍攝時間");
+      return;
+    }
+    lastEnteredDate = null;
     if (p) {
       p.stampOverride = null;
       p.dateHandEdited = false;
@@ -738,6 +1197,33 @@
     if (!p) return;
     if (hasShotDate(p)) setStatus("已用回各張自己嘅拍攝時間，唔再保留上一次輸入");
     else setStatus("已停止保留上一次輸入；呢張相沒有拍攝日期，可以人手輸入");
+  }
+
+  function applyCurrentFrameToIndices(indices, onlyUncropped) {
+    if (!crop || !bitmap) return 0;
+    const rel = {
+      rx: crop.x / bitmap.width,
+      ry: crop.y / bitmap.height,
+      rw: crop.w / bitmap.width,
+      rh: crop.h / bitmap.height,
+    };
+    const cur = currentPhoto();
+    let n = 0;
+    for (let k = 0; k < indices.length; k++) {
+      const ph = photos[indices[k]];
+      if (!ph) continue;
+      if (ph === cur) continue;
+      if (onlyUncropped && ph.crop) continue;
+      if (ph.width && ph.height) {
+        ph.crop = lockOn()
+          ? clampRatioRect(rel.rx * ph.width, rel.ry * ph.height, rel.rw * ph.width, rel.rh * ph.height, ph)
+          : { x: rel.rx * ph.width, y: rel.ry * ph.height, w: rel.rw * ph.width, h: rel.rh * ph.height };
+      } else {
+        ph.pendingFrame = rel;
+      }
+      n++;
+    }
+    return n;
   }
 
   function fitView() {
@@ -1471,16 +1957,22 @@
 
   function renderThumbs() {
     const box = $("thumbs");
+    const scrollT = box.scrollTop, scrollL = box.scrollLeft;
     box.innerHTML = photos.map((p, i) => {
-      const cls = "thumb" + (i === current ? " active" : "") + (p.exported ? " done" : "");
+      const picked = selectedSet.has(i);
+      const cls = "thumb" + (i === current ? " active" : "") + (picked ? " picked" : "") + (p.exported ? " done" : "");
       const sub = p.exported ? "已匯出" : (p.crop ? "已拉框" : (stampTextFor(p) || "未裁"));
       const src = p.thumbUrl ? `<img alt="" src="${p.thumbUrl}" />` : `<div class="ph"></div>`;
       const shown = outputNameFor(p);
       const tip = "輸出：" + shown + "（原檔：" + p.name + "）";
-      return `<div class="${cls}" data-i="${i}">${src}<div class="meta"><div class="name" title="${escapeHtml(tip)}">${escapeHtml(shown)}</div><div class="sub">${escapeHtml(sub)}</div></div></div>`;
+      const checked = picked ? " checked" : "";
+      return `<div class="${cls}" data-i="${i}"><input type="checkbox" class="thumb-check" data-i="${i}" aria-label="選取 ${escapeHtml(shown)}"${checked} />${src}<div class="meta"><div class="name" title="${escapeHtml(tip)}">${escapeHtml(shown)}</div><div class="sub">${escapeHtml(sub)}</div></div></div>`;
     }).join("");
+    box.scrollTop = scrollT;
+    box.scrollLeft = scrollL;
     $("doneCount").textContent = String(photos.filter((p) => p.exported).length);
     $("totalCount").textContent = String(photos.length);
+    syncSelectUI();
   }
 
   function escapeHtml(s) {
@@ -1560,18 +2052,31 @@
     }
     commitUndo();
     pendingUndo = null;
+    const opts = arguments.length > 1 && arguments[1] ? arguments[1] : {};
+    const prevIndex = current;
     current = index;
     dateDirty = false;
+    if (opts.range) {
+      const a = lastAnchor;
+      const lo = Math.min(a, index), hi = Math.max(a, index);
+      if (!opts.addRange) selectedSet = new Set();
+      for (let i = lo; i <= hi; i++) selectedSet.add(i);
+    } else if (opts.toggle) {
+      if (selectedSet.has(index) && selectedSet.size > 1 && index !== prevIndex) selectedSet.delete(index);
+      else selectedSet.add(index);
+      lastAnchor = index;
+    } else if (opts.preserveSelection) {
+      selectedSet.add(index);
+    } else {
+      selectedSet = new Set([index]);
+      lastAnchor = index;
+    }
     const p = photos[current];
     crop = p.crop ? { ...p.crop } : null;
     $("dateText").value = stampTextFor(p);
     syncDateUI();
     syncOutNameUI();
-    if (!hasShotDate(p)) {
-      setStatus(`${p.name}  ·  呢張相沒有拍攝日期，可以喺右邊「印字」欄人手輸入`);
-    } else {
-      setStatus(`${p.name}  ·  ${p.source}${p.date ? "  " + formatDate(p.date, "YYYY-MM-DD HH:MM") : ""}`);
-    }
+    statusForCurrent();
     renderThumbs();
     bitmap = await decodeUpright(p.file, p.orientation);
     p.width = bitmap.width;
@@ -1986,7 +2491,9 @@
     p.lastWrittenName = fname;
     p.exported = true;
     renderThumbs();
-    if (andNext && current < photos.length - 1) await selectPhoto(current + 1);
+    if (andNext && current < photos.length - 1) {
+      await selectPhoto(current + 1, { preserveSelection: multiSelectMode || selectedSet.size > 1 });
+    }
   }
 
   // ---- ZIP (STORE) ----
@@ -2137,28 +2644,17 @@
   $("btnPlaceFrame").onclick = () => placeDefaultFrame();
   $("btnApplyFrame").onclick = () => {
     if (!crop || !bitmap) { setStatus("請先設定裁剪框"); return; }
-    const rel = {
-      rx: crop.x / bitmap.width,
-      ry: crop.y / bitmap.height,
-      rw: crop.w / bitmap.width,
-      rh: crop.h / bitmap.height,
-    };
-    let n = 0;
-    const cur = currentPhoto();
-    for (const ph of photos) {
-      if (ph === cur) continue;
-      if (ph.crop) continue;
-      if (ph.width && ph.height) {
-        ph.crop = lockOn()
-          ? clampRatioRect(rel.rx * ph.width, rel.ry * ph.height, rel.rw * ph.width, rel.rh * ph.height, ph)
-          : { x: rel.rx * ph.width, y: rel.ry * ph.height, w: rel.rw * ph.width, h: rel.rh * ph.height };
-      } else {
-        ph.pendingFrame = rel;
-      }
-      n++;
-    }
+    const n = applyCurrentFrameToIndices(photos.map((_, i) => i), true);
     renderThumbs();
     setStatus("已將此框套用到 " + n + " 張未裁相片（位置同比例跟呢張）");
+  };
+  $("btnApplyFrameSel").onclick = () => {
+    if (!crop || !bitmap) { setStatus("請先設定裁剪框"); return; }
+    const sel = selectedIndices();
+    if (!sel.length) { setStatus("請先喺左邊勾選要套用嘅相片"); return; }
+    const n = applyCurrentFrameToIndices(sel, false);
+    renderThumbs();
+    setStatus("已將此框套用到已選相片當中 " + n + " 張（同一個比例同相對大細）");
   };
   $("lockRatio").addEventListener("change", () => {
     $("frameSize").disabled = !lockOn();
@@ -2191,8 +2687,91 @@
   });
   updateOutDirUI();
   $("thumbs").onclick = (e) => {
+    const check = e.target.closest(".thumb-check");
     const t = e.target.closest(".thumb");
-    if (t) selectPhoto(Number(t.dataset.i));
+    if (!t) return;
+    const i = Number(t.dataset.i);
+    if (check) {
+      e.stopPropagation();
+      if (selectedSet.has(i)) {
+        if (i === current && selectedSet.size === 1) {
+          check.checked = true;
+          return;
+        }
+        selectedSet.delete(i);
+        if (selectedSet.size === 0 && current >= 0) selectedSet.add(current);
+      } else {
+        selectedSet.add(i);
+        lastAnchor = i;
+      }
+      renderThumbs();
+      $("dateText").value = stampTextFor(currentPhoto());
+      syncDateUI();
+      statusForCurrent();
+      return;
+    }
+    if (ignoreNextThumbClick) {
+      ignoreNextThumbClick = false;
+      return;
+    }
+    if (e.shiftKey) {
+      selectPhoto(i, { range: true, addRange: e.ctrlKey || e.metaKey || multiSelectMode, preserveSelection: true });
+      return;
+    }
+    if (e.ctrlKey || e.metaKey || multiSelectMode) {
+      selectPhoto(i, { toggle: true, preserveSelection: true });
+      return;
+    }
+    selectPhoto(i);
+  };
+  $("thumbs").addEventListener("pointerdown", (e) => {
+    if (e.target.closest(".thumb-check")) return;
+    const t = e.target.closest(".thumb");
+    if (!t) return;
+    const i = Number(t.dataset.i);
+    if (thumbPressTimer) clearTimeout(thumbPressTimer);
+    thumbPressTimer = setTimeout(() => {
+      thumbPressTimer = null;
+      ignoreNextThumbClick = true;
+      multiSelectMode = true;
+      if (current >= 0) selectedSet.add(current);
+      selectedSet.add(i);
+      lastAnchor = i;
+      renderThumbs();
+      syncDateUI();
+      setStatus("已開多選，點其他縮圖可以加選");
+    }, 550);
+  });
+  ["pointerup", "pointercancel", "pointerleave"].forEach((evn) => {
+    $("thumbs").addEventListener(evn, () => {
+      if (thumbPressTimer) {
+        clearTimeout(thumbPressTimer);
+        thumbPressTimer = null;
+      }
+    });
+  });
+  $("btnMultiSelect").onclick = () => {
+    multiSelectMode = !multiSelectMode;
+    syncSelectUI();
+    setStatus(multiSelectMode ? "已開多選：點縮圖加選或取消，方便一次過改時間同套用裁剪框" : "已關多選：點縮圖會只選呢一張");
+  };
+  $("btnSelectAll").onclick = () => {
+    selectedSet = new Set(photos.map((_, i) => i));
+    if (current < 0 && photos.length) lastAnchor = 0;
+    renderThumbs();
+    $("dateText").value = stampTextFor(currentPhoto());
+    syncDateUI();
+    statusForCurrent();
+    setStatus("已選全部 " + photos.length + " 張");
+  };
+  $("btnSelectNone").onclick = () => {
+    selectedSet = current >= 0 ? new Set([current]) : new Set();
+    lastAnchor = current >= 0 ? current : 0;
+    renderThumbs();
+    $("dateText").value = stampTextFor(currentPhoto());
+    syncDateUI();
+    statusForCurrent();
+    setStatus(current >= 0 ? "已取消多選，只留而家呢張" : "已取消選取");
   };
   $("outName").addEventListener("input", () => {
     const p = currentPhoto();
@@ -2220,26 +2799,7 @@
   });
   syncOutNameUI();
   $("dateText").addEventListener("input", () => {
-    const p = currentPhoto();
-    const text = $("dateText").value;
-    if (!text.trim()) {
-      lastEnteredDate = null;
-      dateDirty = false;
-      if (p) {
-        p.stampOverride = null;
-        p.dateHandEdited = false;
-      }
-      syncDateUI();
-      drawPreview();
-      renderThumbs();
-      return;
-    }
-    dateDirty = true;
-    lastEnteredDate = text;
-    if (p) {
-      p.stampOverride = text;
-      p.dateHandEdited = true;
-    }
+    applyStampText($("dateText").value);
     syncDateUI();
     drawPreview();
     renderThumbs();
@@ -2254,8 +2814,7 @@
   $("btnUseExif").onclick = () => revertToExif();
   $("dateFormat").onchange = () => {
     const p = currentPhoto();
-    // 保留中或手改過嘅印字唔好被格式蓋掉
-    if (p && lastEnteredDate == null && !p.dateHandEdited) {
+    if (p && !usingCustomStamp(p)) {
       p.stampOverride = null;
       $("dateText").value = stampTextFor(p);
     }
@@ -2263,6 +2822,33 @@
     drawPreview();
     renderThumbs();
   };
+  $("groupTimeOn").addEventListener("change", () => {
+    const on = groupModeOn();
+    if ($("groupSize")) $("groupSize").disabled = !on;
+    if (on) {
+      if (lastEnteredDate != null && current >= 0 && groupStampAt(current) == null && !customGroupOf(current)) {
+        groupStamps[groupKey(current)] = lastEnteredDate;
+      }
+      setStatus("已開啟「每 " + groupSizeVal() + " 張同一個時間」。未輸入時間嘅組會用各張自己嘅拍攝日期；亦可以自己勾選一堆相。");
+    } else if (lastEnteredDate != null) {
+      setStatus("已關閉自動分組：轉去其他相會保留上一次輸入嘅時間。已勾選或多選嘅自選組仍然保留。");
+    } else {
+      setStatus("已關閉自動分組：各張用自己嘅拍攝時間，輸入後會全部保留。仍可以自己勾選一堆相。");
+    }
+    const p = currentPhoto();
+    $("dateText").value = stampTextFor(p);
+    syncDateUI();
+    drawPreview();
+    renderThumbs();
+  });
+  $("groupSize").addEventListener("change", () => {
+    commitGroupSize();
+    const p = currentPhoto();
+    $("dateText").value = stampTextFor(p);
+    syncDateUI();
+    drawPreview();
+    renderThumbs();
+  });
   ["stampPos","stampColor","stampOn"].forEach((id) => {
     $(id).addEventListener("change", drawPreview);
   });
@@ -2322,8 +2908,16 @@
       redo();
       return;
     }
-    if (ev.key === "ArrowRight") { ev.preventDefault(); selectPhoto(current + 1); }
-    if (ev.key === "ArrowLeft") { ev.preventDefault(); selectPhoto(current - 1); }
+    if (ev.key === "ArrowRight") {
+      ev.preventDefault();
+      if (ev.shiftKey) selectPhoto(current + 1, { range: true, addRange: true, preserveSelection: true });
+      else selectPhoto(current + 1, { preserveSelection: multiSelectMode || selectedSet.size > 1 });
+    }
+    if (ev.key === "ArrowLeft") {
+      ev.preventDefault();
+      if (ev.shiftKey) selectPhoto(current - 1, { range: true, addRange: true, preserveSelection: true });
+      else selectPhoto(current - 1, { preserveSelection: multiSelectMode || selectedSet.size > 1 });
+    }
     if (ev.key === "Delete" || ev.key === "Backspace") {
       if (selectedShape() && ev.target.tagName !== "INPUT") {
         ev.preventDefault();
