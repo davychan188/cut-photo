@@ -339,7 +339,7 @@
   <div class="app" id="app">
     <header>
       <div class="logo">裁相</div>
-      <span class="ver" id="appVersion" title="版本 1.4.0">版本 1.4.0</span>
+      <span class="ver" id="appVersion" title="版本 1.4.1">版本 1.4.1</span>
       <button type="button" id="btnOpen">開啟相片</button>
       <button type="button" id="btnFolder">開啟資料夾</button>
       <button type="button" id="btnClearCrop">重設裁剪框</button>
@@ -408,7 +408,7 @@
           </div>
           <div class="group-range" id="groupRange">呢一組：載入相片後會按順序分組</div>
           <div class="date-notice" id="groupNotice" hidden>請輸入這一組的時間</div>
-          <div class="help" id="dateHelp">左邊縮圖可勾選或撳「多選」，自己揀一堆相一次過輸入時間，亦可用「套用此框到已選相片」用同一個裁剪框。「每 N 張同一個時間」係快捷（預設 5 張，按載入順序自動分組）。未輸入就用各張拍攝日期；冇拍攝日期會提示。下一組唔會帶走上一組時間，亦唔會自動加。自己揀嘅組優先，改 N 唔會清掉；改 N 後自動分組會用該組第一張已設定嘅時間。撳「用回 EXIF」只取消呢一組。關閉快捷後若冇多選，輸入會全部相保留。日期改動唔記入「上一步」。</div>
+          <div class="help" id="dateHelp">左邊縮圖可勾選或撳「多選」，自己揀一堆相一次過輸入時間，亦可用「套用此框到已選相片」用同一個裁剪框。「每 N 張同一個時間」係快捷（預設 5 張，按載入順序自動分組）。未輸入就用各張拍攝日期；冇拍攝日期會提示。下一組唔會帶走上一組時間，亦唔會自動加。自己揀嘅組優先，改 N 唔會清掉；改 N 後自動分組會用該組第一張已設定嘅時間。撳「用回 EXIF」只取消呢一組。關閉快捷後若冇多選，輸入會全部相保留。日期改動唔記入「上一步」。完成嘅相會保留原本 EXIF 拍攝日期，唔會因為改印字而改到檔案屬性；原圖沒有拍攝日期就唔會假裝寫入。</div>
           <div class="row">
             <label>格式</label>
             <select id="dateFormat">
@@ -525,7 +525,8 @@
           縮圖顯示輸出檔名（未改就顯示原本檔名），指住縮圖可以看到原檔名。<br />
           預設用同原圖一樣嘅長寬比例，輸出亦可放大回原圖像素大細，避免裁完每張型狀同大細唔同。<br />
           大量處理：用 Chrome 或 Edge 先揀輸出資料夾，然後逐張調框按 Enter 直接儲存，唔使一張張下載。
-          標註圖形會印喺裁好嘅相片上，日期時間最後先印。可用「上一步」（Ctrl+Z）還原標註或裁剪框改動。
+          標註圖形會印喺裁好嘅相片上，日期時間最後先印。可用「上一步」（Ctrl+Z）還原標註或裁剪框改動。<br />
+          完成嘅相會保留原本 EXIF 拍攝日期（DateTimeOriginal 等），你可以改印字，但檔案屬性裡嘅拍攝時間仍然係原本嗰個。如果原圖本身沒有拍攝日期，匯出時唔會假裝寫入拍攝日期，只會寫 DateTime 為匯出時間。
         </div>
       </aside>
     </div>
@@ -610,6 +611,22 @@
     return new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6]);
   }
 
+  function formatExifDate(dt) {
+    if (!dt) return "";
+    const pad = (n) => String(n).padStart(2, "0");
+    return (
+      String(dt.getFullYear()).padStart(4, "0") + ":" +
+      pad(dt.getMonth() + 1) + ":" + pad(dt.getDate()) + " " +
+      pad(dt.getHours()) + ":" + pad(dt.getMinutes()) + ":" + pad(dt.getSeconds())
+    );
+  }
+
+  function normalizeExifDateStr(s) {
+    const m = /^(\d{4}):(\d{2}):(\d{2})[ T](\d{2}):(\d{2}):(\d{2})/.exec(s || "");
+    if (!m) return "";
+    return m[1] + ":" + m[2] + ":" + m[3] + " " + m[4] + ":" + m[5] + ":" + m[6];
+  }
+
   function readJpegExif(buf) {
     const v = new DataView(buf);
     const out = { date: null, orientation: 1, source: "" };
@@ -690,11 +707,13 @@
     }
     const dto = exifIFD && exifIFD[0x9003] ? readAscii(exifIFD[0x9003]) : "";
     const dt = ifd0[0x0132] ? readAscii(ifd0[0x0132]) : "";
-    if (dto) {
+    if (dto && parseExifDate(dto)) {
       out.date = parseExifDate(dto);
+      out.shotDateStr = normalizeExifDateStr(dto);
       out.source = "EXIF 拍攝時間";
-    } else if (dt) {
+    } else if (dt && parseExifDate(dt)) {
       out.date = parseExifDate(dt);
+      out.shotDateStr = normalizeExifDateStr(dt);
       out.source = "EXIF 日期";
     }
   }
@@ -709,6 +728,126 @@
       exif.source = exif.date ? "檔案修改時間（無 EXIF）" : "沒有日期";
     }
     return exif;
+  }
+
+  function asciiNul20(s) {
+    const out = new Uint8Array(20);
+    const t = String(s || "").slice(0, 19);
+    for (let i = 0; i < t.length; i++) out[i] = t.charCodeAt(i) & 0xFF;
+    return out;
+  }
+
+  function buildExifApp1(shotDateStr, fileDateStr) {
+    // 簡實 TIFF LE APP1：圖片已轉正，Orientation 寫 1。
+    // 有原本拍攝日期就寫 DateTime / DateTimeOriginal / DateTimeDigitized（同一段原本時間）。
+    // 沒有拍攝日期就唔寫 DateTimeOriginal，只寫 DateTime 為匯出時間。
+    const shot = normalizeExifDateStr(shotDateStr || "");
+    const fileDt = shot || normalizeExifDateStr(fileDateStr || "") || formatExifDate(new Date());
+    const leU16 = (buf, o, n) => { buf[o] = n & 0xFF; buf[o + 1] = (n >> 8) & 0xFF; };
+    const leU32 = (buf, o, n) => {
+      buf[o] = n & 0xFF; buf[o + 1] = (n >> 8) & 0xFF;
+      buf[o + 2] = (n >> 16) & 0xFF; buf[o + 3] = (n >> 24) & 0xFF;
+    };
+    const entry = (buf, o, tag, type, count, val) => {
+      leU16(buf, o, tag); leU16(buf, o + 2, type);
+      leU32(buf, o + 4, count); leU32(buf, o + 8, val);
+    };
+    const TYPE_ASCII = 2, TYPE_SHORT = 3, TYPE_LONG = 4;
+    let tiff;
+    if (shot) {
+      tiff = new Uint8Array(140);
+      tiff[0] = 0x49; tiff[1] = 0x49;
+      leU16(tiff, 2, 42);
+      leU32(tiff, 4, 8);
+      leU16(tiff, 8, 3);
+      entry(tiff, 10, 0x0112, TYPE_SHORT, 1, 1);
+      entry(tiff, 22, 0x0132, TYPE_ASCII, 20, 50);
+      entry(tiff, 34, 0x8769, TYPE_LONG, 1, 70);
+      leU32(tiff, 46, 0);
+      tiff.set(asciiNul20(fileDt), 50);
+      leU16(tiff, 70, 2);
+      entry(tiff, 72, 0x9003, TYPE_ASCII, 20, 100);
+      entry(tiff, 84, 0x9004, TYPE_ASCII, 20, 120);
+      leU32(tiff, 96, 0);
+      tiff.set(asciiNul20(shot), 100);
+      tiff.set(asciiNul20(shot), 120);
+    } else {
+      tiff = new Uint8Array(58);
+      tiff[0] = 0x49; tiff[1] = 0x49;
+      leU16(tiff, 2, 42);
+      leU32(tiff, 4, 8);
+      leU16(tiff, 8, 2);
+      entry(tiff, 10, 0x0112, TYPE_SHORT, 1, 1);
+      entry(tiff, 22, 0x0132, TYPE_ASCII, 20, 38);
+      leU32(tiff, 34, 0);
+      tiff.set(asciiNul20(fileDt), 38);
+    }
+    const app1Len = 2 + 6 + tiff.length;
+    const app1 = new Uint8Array(2 + app1Len);
+    app1[0] = 0xFF; app1[1] = 0xE1;
+    app1[2] = (app1Len >> 8) & 0xFF;
+    app1[3] = app1Len & 0xFF;
+    app1[4] = 0x45; app1[5] = 0x78; app1[6] = 0x69; app1[7] = 0x66;
+    app1[8] = 0; app1[9] = 0;
+    app1.set(tiff, 10);
+    return app1;
+  }
+
+  function originalShotDateStr(photo) {
+    if (!photo || !photo.hasShotDate) return "";
+    return normalizeExifDateStr(photo.shotDateStr) || formatExifDate(photo.date) || "";
+  }
+
+  function jpegWithExif(jpegBuf, photo) {
+    const u8 = jpegBuf instanceof Uint8Array ? jpegBuf : new Uint8Array(jpegBuf);
+    if (u8.length < 2 || u8[0] !== 0xFF || u8[1] !== 0xD8) return u8;
+    const app1 = buildExifApp1(originalShotDateStr(photo), formatExifDate(new Date()));
+    const kept = [];
+    let off = 2;
+    while (off + 1 < u8.length) {
+      if (u8[off] !== 0xFF) {
+        kept.push(u8.subarray(off));
+        break;
+      }
+      const marker = u8[off + 1];
+      if (marker === 0xDA || marker === 0xD9) {
+        kept.push(u8.subarray(off));
+        break;
+      }
+      if (off + 4 > u8.length) {
+        kept.push(u8.subarray(off));
+        break;
+      }
+      const size = (u8[off + 2] << 8) | u8[off + 3];
+      if (size < 2) {
+        kept.push(u8.subarray(off));
+        break;
+      }
+      const segEnd = off + 2 + size;
+      if (segEnd > u8.length) {
+        kept.push(u8.subarray(off));
+        break;
+      }
+      const isExif = marker === 0xE1 && off + 10 <= u8.length &&
+        u8[off + 4] === 0x45 && u8[off + 5] === 0x78 && u8[off + 6] === 0x69 &&
+        u8[off + 7] === 0x66 && u8[off + 8] === 0 && u8[off + 9] === 0;
+      if (!isExif) kept.push(u8.subarray(off, segEnd));
+      off = segEnd;
+    }
+    let total = 2 + app1.length;
+    for (const part of kept) total += part.length;
+    const out = new Uint8Array(total);
+    out[0] = 0xFF; out[1] = 0xD8;
+    out.set(app1, 2);
+    let o = 2 + app1.length;
+    for (const part of kept) { out.set(part, o); o += part.length; }
+    return out;
+  }
+
+  async function jpegBlobWithExif(blob, photo) {
+    if (!blob) return blob;
+    const out = jpegWithExif(await blob.arrayBuffer(), photo);
+    return new Blob([out], { type: "image/jpeg" });
   }
 
   function orientedSize(w, h, ori) {
@@ -2018,6 +2157,7 @@
         date: meta.date,
         source: meta.source,
         hasShotDate: !!meta.hasShotDate,
+        shotDateStr: meta.shotDateStr || "",
         orientation: meta.orientation || 1,
         crop: null,
         shapes: [],
@@ -2298,7 +2438,11 @@
     ctx.drawImage(bmp, c.x, c.y, c.w, c.h, 0, 0, ow, oh);
     drawAnnotationsOn(ctx, photo.shapes || [], cropXf(c, ow, oh));
     drawStampOn(ctx, ow, oh, stampTextFor(photo));
-    return new Promise((resolve) => canvas.toBlob((b) => resolve(b), "image/jpeg", 0.95));
+    return new Promise((resolve) => {
+      canvas.toBlob(async (b) => {
+        resolve(await jpegBlobWithExif(b, photo));
+      }, "image/jpeg", 0.95);
+    });
   }
 
   const ILLEGAL_NAME = /[\\/:*?"<>|\x00-\x1f\x7f]/g;
